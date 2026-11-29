@@ -7,7 +7,9 @@ Released: -
 - Add `*_INTEGRITY` configuration variables to set Subresource Integrity hashes for the API documentation resources, e.g. `SWAGGER_UI_CSS_INTEGRITY` ([issue #719][issue_719]).
 - Add support for Python 3.15 and drop support for Python 3.10.
 - Remove `fields.Number` and `fields.Mapping`.
+- Add `discard_view_args` to `@app.input()` to pass only parsed path data to views ([issue #611][issue_611]).
 
+[issue_611]: https://github.com/apiflask/apiflask/issues/611
 [issue_719]: https://github.com/apiflask/apiflask/issues/719
 [issue_777]: https://github.com/apiflask/apiflask/issues/777
 [issue_782]: https://github.com/apiflask/apiflask/issues/782

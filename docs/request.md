@@ -49,6 +49,62 @@ def hello(headers_data, query_data, json_data):
     pass
 ```
 
+### Discard individual path arguments
+
+By default, a view with `location='path'` (or `location='view_args'`)
+input receives both the individual Flask route arguments and the parsed
+path data. Set `discard_view_args=True` to receive only the parsed path
+data in the view function while keeping Flask's `request.view_args`
+intact.
+
+#### With marshmallow
+
+```python
+from apiflask import APIFlask, Schema
+from apiflask.fields import Integer
+
+app = APIFlask(__name__)
+
+
+class ItemPath(Schema):
+    item_id = Integer(required=True)
+
+
+@app.get('/items/<int:item_id>')
+@app.input(ItemPath, location='path', discard_view_args=True)
+def get_item(path_data):
+    return {'item_id': path_data['item_id']}
+```
+
+#### With Pydantic
+
+```python
+from apiflask import APIFlask
+from pydantic import BaseModel
+
+app = APIFlask(__name__)
+
+
+class ItemPath(BaseModel):
+    item_id: int
+
+
+@app.get('/items/<int:item_id>')
+@app.input(ItemPath, location='path', discard_view_args=True)
+def get_item(path_data: ItemPath):
+    return {'item_id': path_data.item_id}
+```
+
+!!! note
+
+    `discard_view_args=True` can only be used with `location='path'` or
+    `location='view_args'`. Passing `discard_view_args=True` with any
+    other location raises a `ValueError`. Any outer `@app.input`
+    decorator whose `arg_name` matches a route variable name is
+    preserved; if a custom decorator injects a keyword argument matching
+    a route variable name, place it below
+    `@app.input(..., discard_view_args=True)`.
+
 ### Request location with headers
 
 HTTP header names are case-insensitive and conventionally contain dashes
