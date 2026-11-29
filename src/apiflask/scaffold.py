@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import typing as t
+from contextvars import ContextVar
 from functools import wraps
 
 from flask import Response, current_app, jsonify
@@ -53,6 +54,31 @@ if t.TYPE_CHECKING:
     T_route = t.TypeVar('T_route', bound=RouteCallable)
 
 BODY_LOCATIONS = ['json', 'files', 'form', 'form_and_files', 'json_or_form']
+
+_injected_input_args: ContextVar[tuple[int | None, frozenset[str]]] = ContextVar(
+    'apiflask_injected_input_args', default=(None, frozenset())
+)
+
+
+def _get_injected_input_args(req_id: int) -> frozenset[str]:
+    tracked_req_id, tracked_names = _injected_input_args.get()
+    if tracked_req_id == req_id:
+        return tracked_names
+    return frozenset()
+
+
+def _track_injected_arg(f: t.Callable[..., t.Any], arg_name: str) -> t.Callable[..., t.Any]:
+    @wraps(f)
+    def wrapper(*args: t.Any, **kwargs: t.Any) -> t.Any:
+        req_id = id(flask_request.environ)
+        names = _get_injected_input_args(req_id)
+        token = _injected_input_args.set((req_id, names | {arg_name}))
+        try:
+            return f(*args, **kwargs)
+        finally:
+            _injected_input_args.reset(token)
+
+    return wrapper
 
 
 def _annotate(f: t.Any, **kwargs: t.Any) -> None:
@@ -187,6 +213,8 @@ class APIScaffold:
         example: t.Any | None = None,
         examples: dict[str, t.Any] | None = None,
         validation: bool = True,
+        *,
+        discard_view_args: bool = False,
         **kwargs: t.Any,
     ) -> t.Callable[[DecoratedType], DecoratedType]:
         """Add input settings for view functions.
@@ -217,7 +245,8 @@ class APIScaffold:
             schema: The marshmallow schema or Pydantic model of the input data.
             location: The location of the input data, one of `'json'` (default),
                 `'files'`, `'form'`, `'cookies'`, `'headers'`, `'query'`
-                (same as `'querystring'`).
+                (same as `'querystring'`), or `'path'` (same as
+                `'view_args'`).
             arg_name: The name of the argument passed to the view function,
                 defaults to `{location}_data`.
             schema_name: The schema name for dict schema, only needed when you pass
@@ -241,6 +270,15 @@ class APIScaffold:
                 }
                 ```
             validation: Flag to allow disabling of validation on input. Default to `True`.
+            discard_view_args: When `True`, pass the parsed input to the
+                view without the individual Flask route arguments.
+                Defaults to `False`. Setting this to `True` requires
+                `location='path'` or `location='view_args'`, and keeps
+                `request.view_args` intact.
+
+        *Version changed: 3.2.0*
+
+        - Add parameter `discard_view_args` for path input.
 
         *Version changed: 2.2.2
 
@@ -266,6 +304,12 @@ class APIScaffold:
 
         - Add parameter `examples`.
         """
+
+        if discard_view_args and location not in ('path', 'view_args'):
+            raise ValueError(
+                'The "discard_view_args" parameter can only be used with '
+                '"path" or "view_args" location.'
+            )
 
         def decorator(f):
             f = _ensure_sync(f)
@@ -324,6 +368,7 @@ class APIScaffold:
                 f._spec['args'].append((annotation_schema, location))
 
             arg_name_val = arg_name or f'{location}_data'
+            tracked_f = _track_injected_arg(f, arg_name_val)
 
             # For marshmallow schemas, use the original webargs approach for compatibility
             if adapter.schema_type == 'marshmallow':
@@ -331,32 +376,48 @@ class APIScaffold:
 
                 if not validation:
 
-                    @wraps(f)
+                    @wraps(tracked_f)
                     def wrapper(*args: t.Any, **kwargs: t.Any):
                         location_data = parser.load_location_data(
                             schema=annotation_schema, req=flask_request, location=location
                         )
                         kwargs[arg_name_val] = location_data
-                        return f(*args, **kwargs)
+                        return tracked_f(*args, **kwargs)
 
                     return wrapper
 
                 return parser.use_args(
                     annotation_schema, location=location, arg_name=arg_name_val, **kwargs
-                )(f)
+                )(tracked_f)
 
             # For other schema types (Pydantic, etc.), use the adapter system
             else:
 
-                @wraps(f)
+                @wraps(tracked_f)
                 def wrapper(*args: t.Any, **kwargs: t.Any):
                     location_data = adapter.validate_input(flask_request, location, **kwargs)
                     kwargs[arg_name_val] = location_data
-                    return f(*args, **kwargs)
+                    return tracked_f(*args, **kwargs)
 
                 return wrapper
 
-        return decorator
+        if not discard_view_args:
+            return decorator
+
+        def decorate_without_view_args(f):
+            parse_input = decorator(f)
+
+            @wraps(parse_input)
+            def wrapper(*args: t.Any, **kwargs: t.Any):
+                injected = _get_injected_input_args(id(flask_request.environ))
+                for name in flask_request.view_args or ():
+                    if name not in injected:
+                        kwargs.pop(name, None)
+                return parse_input(*args, **kwargs)
+
+            return wrapper
+
+        return decorate_without_view_args
 
     def output(
         self,

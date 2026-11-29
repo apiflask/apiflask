@@ -1,13 +1,17 @@
 import io
+from functools import wraps
 
 import openapi_spec_validator as osv
 import pytest
+from flask import request
 from flask.views import MethodView
+from marshmallow import post_load
 from packaging.version import Version
+from pydantic import BaseModel
 from werkzeug.datastructures import FileStorage
 
-from apiflask import Schema
-from apiflask.fields import String
+from apiflask import APIBlueprint, Schema
+from apiflask.fields import Integer, String
 from apiflask.validators import Length, OneOf
 
 from .conftest import APISPEC_VERSION
@@ -255,6 +259,354 @@ def test_input_with_path_location(app, client):
     assert 'path' in rv.json['detail']
     assert 'image_type' in rv.json['detail']['path']
     assert rv.json['detail']['path']['image_type'] == ['Must be one of: jpg, png, tiff, webp.']
+
+
+@pytest.mark.parametrize('location', ['path', 'view_args'])
+@pytest.mark.parametrize('schema_type', ['marshmallow', 'pydantic'])
+@pytest.mark.parametrize('arg_name', [None, 'item_id'])
+def test_input_can_discard_view_args(app, client, location, schema_type, arg_name):
+    class ItemSchema(Schema):
+        item_id = Integer(required=True)
+        action = String(required=True)
+
+    class ItemModel(BaseModel):
+        item_id: int
+        action: str
+
+    schema = ItemSchema if schema_type == 'marshmallow' else ItemModel
+    expected_arg_name = arg_name or f'{location}_data'
+
+    @app.get('/items/<item_id>/<action>')
+    @app.input({'detail': String(required=True)}, location='query')
+    @app.input(schema, location=location, arg_name=arg_name, discard_view_args=True)
+    def item(query_data, **kwargs):
+        assert list(kwargs.keys()) == [expected_arg_name]
+        parsed = kwargs[expected_arg_name]
+        parsed_path = parsed.model_dump() if isinstance(parsed, ItemModel) else parsed
+        return {'path': parsed_path, 'query': query_data, 'view_args': request.view_args}
+
+    rv = client.get('/items/42/show?detail=full')
+    assert rv.status_code == 200
+    assert rv.json == {
+        'path': {'item_id': 42, 'action': 'show'},
+        'query': {'detail': 'full'},
+        'view_args': {'item_id': '42', 'action': 'show'},
+    }
+
+    rv = client.get('/items/invalid/show?detail=full')
+    assert rv.status_code == 422
+    assert 'item_id' in rv.json['detail'][location]
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+    params = rv.json['paths']['/items/{item_id}/{action}']['get']['parameters']
+    assert {(p['in'], p['name']) for p in params} == {
+        ('path', 'item_id'),
+        ('path', 'action'),
+        ('query', 'detail'),
+    }
+
+
+@pytest.mark.parametrize('location', ['path', 'view_args'])
+@pytest.mark.parametrize('schema_type', ['marshmallow', 'pydantic'])
+def test_discard_view_args_preserves_outer_input_with_same_arg_name(
+    app, client, location, schema_type
+):
+    class ItemSchema(Schema):
+        item_id = Integer(required=True)
+        action = String(required=True)
+
+    class ItemModel(BaseModel):
+        item_id: int
+        action: str
+
+    schema = ItemSchema if schema_type == 'marshmallow' else ItemModel
+
+    @app.get('/items/<item_id>/<action>')
+    @app.input({'detail': String(required=True)}, location='query', arg_name='action')
+    @app.input(schema, location=location, arg_name='parsed_path', discard_view_args=True)
+    def item(action, parsed_path):
+        parsed = parsed_path.model_dump() if isinstance(parsed_path, ItemModel) else parsed_path
+        return {'path': parsed, 'query_action': action, 'view_args': request.view_args}
+
+    rv = client.get('/items/42/show?detail=full')
+    assert rv.status_code == 200
+    assert rv.json == {
+        'path': {'item_id': 42, 'action': 'show'},
+        'query_action': {'detail': 'full'},
+        'view_args': {'item_id': '42', 'action': 'show'},
+    }
+
+
+def test_discard_view_args_stacked_above_other_input(app, client):
+    class ItemSchema(Schema):
+        item_id = Integer(required=True)
+        action = String(required=True)
+
+    @app.get('/items/<item_id>/<action>')
+    @app.input(ItemSchema, location='path', discard_view_args=True)
+    @app.input({'detail': String(required=True)}, location='query', arg_name='action')
+    def item(path_data, action):
+        return {'path': path_data, 'query_action': action}
+
+    rv = client.get('/items/42/show?detail=full')
+    assert rv.status_code == 200
+    assert rv.json == {
+        'path': {'item_id': 42, 'action': 'show'},
+        'query_action': {'detail': 'full'},
+    }
+
+
+def test_discard_view_args_method_view(app, client):
+    class ItemSchema(Schema):
+        item_id = Integer(required=True)
+        action = String(required=True)
+
+    @app.route('/items/<item_id>/<action>')
+    class ItemView(MethodView):
+        @app.input(ItemSchema, location='path', discard_view_args=True)
+        def get(self, path_data):
+            return {'path': path_data}
+
+        def delete(self, item_id, action):
+            return {'item_id': item_id, 'action': action}
+
+    rv = client.get('/items/42/show')
+    assert rv.status_code == 200
+    assert rv.json == {'path': {'item_id': 42, 'action': 'show'}}
+
+    rv = client.delete('/items/42/show')
+    assert rv.status_code == 200
+    assert rv.json == {'item_id': '42', 'action': 'show'}
+
+
+def test_discard_view_args_method_view_class_decorators(app, client):
+    class ItemSchema(Schema):
+        item_id = Integer(required=True)
+        action = String(required=True)
+
+    @app.route('/class-items/<item_id>/<action>')
+    class ClassItemView(MethodView):
+        decorators = [app.input(ItemSchema, location='path', discard_view_args=True)]
+
+        def get(self, path_data):
+            return {'path': path_data}
+
+    rv = client.get('/class-items/7/edit')
+    assert rv.status_code == 200
+    assert rv.json == {'path': {'item_id': 7, 'action': 'edit'}}
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+    params = rv.json['paths']['/class-items/{item_id}/{action}']['get']['parameters']
+    assert {(p['in'], p['name']) for p in params} == {('path', 'item_id'), ('path', 'action')}
+
+
+def test_discard_view_args_blueprint(app, client):
+    class OrgItemSchema(Schema):
+        org_id = String(required=True)
+        item_id = Integer(required=True)
+
+    bp = APIBlueprint('org', __name__, url_prefix='/orgs/<org_id>')
+
+    @bp.get('/items/<int:item_id>')
+    @bp.input(OrgItemSchema, location='path', discard_view_args=True)
+    def get_item(path_data):
+        return {'path': path_data, 'view_args': request.view_args}
+
+    app.register_blueprint(bp)
+
+    rv = client.get('/orgs/acme/items/7')
+    assert rv.status_code == 200
+    assert rv.json == {
+        'path': {'org_id': 'acme', 'item_id': 7},
+        'view_args': {'org_id': 'acme', 'item_id': 7},
+    }
+
+
+def test_discard_view_args_async_view(app, client):
+    class ItemSchema(Schema):
+        item_id = Integer(required=True)
+        action = String(required=True)
+
+    @app.get('/items/<item_id>/<action>')
+    @app.input(ItemSchema, location='path', discard_view_args=True)
+    async def get_item(path_data):
+        return {'path': path_data}
+
+    rv = client.get('/items/42/show')
+    assert rv.status_code == 200
+    assert rv.json == {'path': {'item_id': 42, 'action': 'show'}}
+
+
+def test_discard_view_args_without_validation(app, client):
+    class ItemSchema(Schema):
+        item_id = Integer(required=True)
+        action = String(required=True)
+
+    @app.get('/items/<item_id>/<action>')
+    @app.input(ItemSchema, location='path', validation=False, discard_view_args=True)
+    def get_item(path_data):
+        return {'path': path_data}
+
+    rv = client.get('/items/not-an-int/show')
+    assert rv.status_code == 200
+    assert rv.json == {'path': {'item_id': 'not-an-int', 'action': 'show'}}
+
+
+def test_discard_view_args_multiple_path_inputs(app, client):
+    class OrgPath(BaseModel):
+        org_id: str
+
+    class ItemPath(BaseModel):
+        item_id: int
+
+    @app.get('/orgs/<org_id>/items/<item_id>')
+    @app.input(OrgPath, location='path', arg_name='org_path', discard_view_args=True)
+    @app.input(ItemPath, location='path', arg_name='item_path', discard_view_args=True)
+    def get_item(org_path, item_path):
+        return {'org_id': org_path.org_id, 'item_id': item_path.item_id}
+
+    rv = client.get('/orgs/acme/items/7')
+    assert rv.status_code == 200
+    assert rv.json == {'org_id': 'acme', 'item_id': 7}
+
+
+def test_discard_view_args_preserves_outer_input_interned_scalar(app, client):
+    class ScalarIntQuery(Schema):
+        item_id = Integer(required=True)
+
+        @post_load
+        def unwrap(self, data, **kwargs):
+            return data['item_id']
+
+    class ScalarStrQuery(Schema):
+        tag = String(required=True)
+
+        @post_load
+        def unwrap(self, data, **kwargs):
+            return data['tag']
+
+    class ItemPath(Schema):
+        item_id = Integer(required=True)
+
+    class TagPath(Schema):
+        tag = String(required=True)
+
+    @app.get('/postload/<int:item_id>')
+    @app.input(ScalarIntQuery, location='query', arg_name='item_id')
+    @app.input(ItemPath, location='path', discard_view_args=True)
+    def get_int(item_id, path_data):
+        return {'query_item_id': item_id, 'path_data': path_data}
+
+    @app.get('/postload-str/<tag>')
+    @app.input(ScalarStrQuery, location='query', arg_name='tag')
+    @app.input(TagPath, location='path', discard_view_args=True)
+    def get_str(tag, path_data):
+        return {'query_tag': tag, 'path_data': path_data}
+
+    for item_id in (1000, 1):
+        rv = client.get(f'/postload/{item_id}?item_id={item_id}')
+        assert rv.status_code == 200
+        assert rv.json == {
+            'query_item_id': item_id,
+            'path_data': {'item_id': item_id},
+        }
+
+    rv = client.get('/postload-str/a?tag=a')
+    assert rv.status_code == 200
+    assert rv.json == {'query_tag': 'a', 'path_data': {'tag': 'a'}}
+
+
+def test_discard_view_args_with_mutated_request_view_args(app, client):
+    def coerce(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            request.view_args['item_id'] = int(request.view_args['item_id'])
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    @app.get('/mutated/<item_id>')
+    @coerce
+    @app.input({'item_id': Integer(required=True)}, location='path', discard_view_args=True)
+    def view(path_data):
+        return path_data
+
+    rv = client.get('/mutated/42')
+    assert rv.status_code == 200
+    assert rv.json == {'item_id': 42}
+
+
+def test_discard_view_args_multiple_path_inputs_with_colliding_arg_name(app, client):
+    class OrgPath(BaseModel):
+        org_id: str
+
+    class ItemPath(BaseModel):
+        item_id: int
+
+    @app.get('/orgs/<org_id>/items/<item_id>')
+    @app.input(OrgPath, location='path', arg_name='org_id', discard_view_args=True)
+    @app.input(ItemPath, location='path', arg_name='item_path', discard_view_args=True)
+    def get_item(org_id, item_path):
+        return {'org_id': org_id.org_id, 'item_id': item_path.item_id}
+
+    rv = client.get('/orgs/acme/items/7')
+    assert rv.status_code == 200
+    assert rv.json == {'org_id': 'acme', 'item_id': 7}
+
+
+def test_discard_view_args_isolated_across_nested_requests(app, client):
+    class ScalarIntQuery(Schema):
+        item_id = Integer(required=True)
+
+        @post_load
+        def unwrap(self, data, **kwargs):
+            return data['item_id']
+
+    class ItemPath(Schema):
+        item_id = Integer(required=True)
+
+    @app.get('/inner/<int:item_id>')
+    @app.input(ItemPath, location='path', discard_view_args=True)
+    def inner(path_data):
+        return {'inner_path': path_data}
+
+    @app.get('/outer/<int:item_id>')
+    @app.input(ScalarIntQuery, location='query', arg_name='item_id')
+    def outer(item_id):
+        inner_rv = app.test_client().get('/inner/1')
+        assert inner_rv.status_code == 200
+        return {'outer_item_id': item_id, 'inner': inner_rv.json}
+
+    rv = client.get('/outer/1?item_id=1')
+    assert rv.status_code == 200
+    assert rv.json == {
+        'outer_item_id': 1,
+        'inner': {'inner_path': {'item_id': 1}},
+    }
+
+
+def test_discard_view_args_route_without_view_args(app, client):
+    @app.get('/static-items')
+    @app.input({'tag': String(load_default='default')}, location='path', discard_view_args=True)
+    def static_items(path_data):
+        return path_data
+
+    rv = client.get('/static-items')
+    assert rv.status_code == 200
+    assert rv.json == {'tag': 'default'}
+
+
+@pytest.mark.parametrize(
+    'location',
+    ['json', 'query', 'querystring', 'headers', 'cookies', 'form', 'files'],
+)
+def test_discard_view_args_requires_path_input(app, location):
+    with pytest.raises(ValueError):
+        app.input(Foo, location=location, discard_view_args=True)
 
 
 @pytest.mark.parametrize(
