@@ -867,12 +867,6 @@ class APIFlask(APIScaffold, Flask):
         if self.external_docs:
             kwargs['externalDocs'] = self.external_docs
 
-        # Use a version-aware OpenAPI helper for spec generation
-        openapi_helper = OpenAPIHelper(openapi_version=self.openapi_version)
-        # Ensure the Marshmallow plugin is initialized, to avoid a potential race condition
-        openapi_helper.get_marshmallow_plugin()
-        self._openapi_helper = openapi_helper
-
         # Keep marshmallow plugin for backwards compatibility
         try:
             self._ma_plugin: MarshmallowPlugin = MarshmallowPlugin(
@@ -907,6 +901,15 @@ class APIFlask(APIScaffold, Flask):
                     'string',
                     'url',
                 )
+
+        # Use a version-aware OpenAPI helper for spec generation
+        openapi_helper = OpenAPIHelper(
+            openapi_version=self.openapi_version,
+            marshmallow_plugin=self._ma_plugin,
+        )
+        # Ensure the Marshmallow plugin is initialized, to avoid a potential race condition
+        openapi_helper.get_marshmallow_plugin()
+        self._openapi_helper = openapi_helper
 
         auth_names, auth_schemes = self._collect_security_info()
         security, security_schemes = get_security_and_security_schemes(auth_names, auth_schemes)
@@ -1484,7 +1487,9 @@ class APIFlask(APIScaffold, Flask):
             if isinstance(base_schema, type):
                 # Convert schema class to instance, then to full JSON schema
                 # Use schema_to_json_schema to get complete schema with properties
-                base_schema_spec = self._openapi_helper.schema_to_json_schema(base_schema)
+                base_schema_spec = self._openapi_helper.schema_to_json_schema(
+                    base_schema, spec=spec
+                )
             elif isinstance(base_schema, dict):
                 base_schema_spec = base_schema
             else:
