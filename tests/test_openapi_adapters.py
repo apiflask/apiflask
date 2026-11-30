@@ -228,3 +228,40 @@ class TestOpenAPIHelper:
 
         # Should return empty list
         assert params == []
+
+    def test_nested_schema_registered_on_provided_spec(self):
+        """Test nested marshmallow schemas are registered on the provided APISpec."""
+        from apispec import APISpec
+        from apispec.ext.marshmallow import MarshmallowPlugin
+
+        plugin = MarshmallowPlugin()
+        spec = APISpec(title='Test', version='1.0.0', openapi_version='3.1.0', plugins=[plugin])
+        helper = OpenAPIHelper('3.1.0')
+
+        params = helper.schema_to_parameters(NestedSchema(), location='query', spec=spec)
+        assert params[0]['schema'] == {'$ref': '#/components/schemas/Simple'}
+        assert 'Simple' in spec.components.schemas
+
+        spec2 = APISpec(
+            title='Test',
+            version='1.0.0',
+            openapi_version='3.1.0',
+            plugins=[MarshmallowPlugin()],
+        )
+        json_schema = helper.schema_to_json_schema(NestedSchema(), spec=spec2)
+        assert json_schema['properties']['user'] == {'$ref': '#/components/schemas/Simple'}
+        assert 'Simple' in spec2.components.schemas
+
+    def test_helper_uses_passed_marshmallow_plugin(self):
+        """Test OpenAPIHelper uses a pre-initialized MarshmallowPlugin."""
+        from apispec import APISpec
+        from apispec.ext.marshmallow import MarshmallowPlugin
+
+        plugin = MarshmallowPlugin()
+        spec = APISpec(title='Test', version='1.0.0', openapi_version='3.1.0', plugins=[plugin])
+        helper = OpenAPIHelper('3.1.0', marshmallow_plugin=plugin)
+
+        assert helper.get_marshmallow_plugin() is plugin
+        params = helper.schema_to_parameters(NestedSchema(), location='query', spec=spec)
+        assert params[0]['schema'] == {'$ref': '#/components/schemas/Simple'}
+        assert 'Simple' in spec.components.schemas
