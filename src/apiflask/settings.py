@@ -50,9 +50,10 @@ BASE_RESPONSE_SCHEMA: OpenAPISchemaType | None = None
 BASE_RESPONSE_DATA_KEY: str = 'data'
 # API docs
 DOCS_FAVICON: str = 'https://apiflask.com/_assets/favicon.png'
-REDOC_USE_GOOGLE_FONT: bool = True
-REDOC_STANDALONE_JS: str = 'https://cdn.redoc.ly/redoc/latest/bundles/\
+REDOC_USE_GOOGLE_FONT: bool | None = None
+REDOC_STANDALONE_JS: str = 'https://cdn.redoc.ly/redoc/v3.x/bundles/\
 redoc.standalone.js'  # TODO: rename to REDOC_JS
+REDOC_STANDALONE_JS_MODULE: bool | None = None
 REDOC_CONFIG: dict | None = None
 SWAGGER_UI_CSS: str = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist/swagger-ui.css'
 SWAGGER_UI_BUNDLE_JS: str = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist/\
@@ -87,6 +88,7 @@ RAPIPDF_JS_INTEGRITY: str | None = None
 # SPEC_PROCESSOR_PASS_OBJECT
 
 # Version added: 3.2.0
+# REDOC_STANDALONE_JS_MODULE
 # REDOC_STANDALONE_JS_INTEGRITY
 # SWAGGER_UI_CSS_INTEGRITY
 # SWAGGER_UI_BUNDLE_JS_INTEGRITY
@@ -95,3 +97,7 @@ RAPIPDF_JS_INTEGRITY: str | None = None
 # ELEMENTS_CSS_INTEGRITY
 # RAPIDOC_JS_INTEGRITY
 # RAPIPDF_JS_INTEGRITY
+
+# Version changed: 3.2.0
+# Change REDOC_STANDALONE_JS from the `latest` URL to the `v3.x` URL of Redoc.
+# Change REDOC_USE_GOOGLE_FONT from True to None.

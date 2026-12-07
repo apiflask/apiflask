@@ -999,46 +999,101 @@ app.config['DOCS_FAVICON'] = 'https://cdn.example.com/favicon.png'
 
 ### REDOC_USE_GOOGLE_FONT
 
-Enable or disable Google font in Redoc documentation.
+Load the Montserrat and Roboto fonts from Google Fonts in the Redoc
+documentation page. When it's `None`, the fonts are loaded only when
+the Redoc bundle is loaded with a classic script (see
+[`REDOC_STANDALONE_JS_MODULE`](#redoc_standalone_js_module)), since
+Redoc 3 uses the system font and doesn't need them.
 
-- Type: `bool`
-- Default value: `True`
+- Type: `bool | None`
+- Default value: `None`
 - Examples:
 
 ```python
 app.config['REDOC_USE_GOOGLE_FONT'] = False
 ```
 
+!!! warning "Version >= 3.2.0"
+
+    The default value was changed from `True` to `None` in the
+    [version 3.2.0](/changelog/#version-320).
+
 
 ### REDOC_CONFIG
 
 The configuration options pass to Redoc. See the available options in the
-[Redoc documentation](https://github.com/Redocly/redoc#redoc-options-object).
+[Redoc documentation](https://redocly.com/docs/redoc/v3.x/config).
 
 - Type: `dict`
 - Default value: `None`
 - Examples:
 
 ```python
-app.config['REDOC_CONFIG'] = {'disableSearch': True, 'hideLoading': True}
+app.config['REDOC_CONFIG'] = {'hideLoading': True, 'sortRequiredPropsFirst': True}
+```
+
+Redoc 3 collects anonymous usage data by default, see
+[Telemetry in Redoc](https://redocly.com/docs/redoc/v3.x/telemetry). To
+turn it off:
+
+```python
+app.config['REDOC_CONFIG'] = {'disableTelemetry': True}
 ```
 
 !!! warning "Version >= 0.9.0"
 
     This configuration variable was added in the [version 0.9.0](/changelog/#version-090).
 
+!!! warning "Version >= 3.2.0"
+
+    The default Redoc version is Redoc 3 since the
+    [version 3.2.0](/changelog/#version-320). Some Redoc 2 options
+    were renamed or removed (for example, `disableSearch` and `theme`),
+    see the
+    [migration guide of Redoc](https://redocly.com/docs/redoc/v3.x/config-migration).
+
 
 ### REDOC_STANDALONE_JS
 
 The absolute or relative URL of the Redoc standalone JavaScript file.
+The default file is Redoc 3. A custom URL is loaded with a classic
+script, which works for Redoc 2. For a Redoc 3 file, also set
+[`REDOC_STANDALONE_JS_MODULE`](#redoc_standalone_js_module) to `True`.
 
 - Type: `str`
-- Default value: `'https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js'`
+- Default value: `'https://cdn.redoc.ly/redoc/v3.x/bundles/redoc.standalone.js'`
 - Examples:
 
 ```python
-app.config['REDOC_STANDALONE_JS'] = 'https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js'
+app.config['REDOC_STANDALONE_JS'] = 'https://cdn.redoc.ly/redoc/v2.x/bundles/redoc.standalone.js'
 ```
+
+!!! warning "Version >= 3.2.0"
+
+    The default value was changed from the `latest` URL to the `v3.x`
+    URL in the [version 3.2.0](/changelog/#version-320).
+
+
+### REDOC_STANDALONE_JS_MODULE
+
+Load the Redoc standalone JavaScript file as an ES module
+(`<script type="module">`). Redoc 3 is an ES module, and Redoc 2 only
+works with a classic script. When it's `None`, the file is loaded as an
+ES module only if `REDOC_STANDALONE_JS` is the default URL.
+
+- Type: `bool | None`
+- Default value: `None`
+- Examples:
+
+```python
+app.config['REDOC_STANDALONE_JS'] = 'https://cdn.redoc.ly/redoc/v3.3.0/bundles/redoc.standalone.js'
+app.config['REDOC_STANDALONE_JS_MODULE'] = True
+```
+
+!!! warning "Version >= 3.2.0"
+
+    This configuration variable was added in the
+    [version 3.2.0](/changelog/#version-320).
 
 
 ### SWAGGER_UI_CSS
