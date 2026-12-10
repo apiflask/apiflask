@@ -2,7 +2,7 @@ import openapi_spec_validator as osv
 import pytest
 
 from apiflask import Schema
-from apiflask.fields import Boolean, Float, Integer, List, String
+from apiflask.fields import Boolean, Float, Integer, List, Nested, String
 
 from .schemas import Foo, ResponseHeader
 
@@ -120,3 +120,31 @@ def test_nullable_header_field_with_openapi_version(app, client, openapi_version
         ]
         == expected
     )
+
+
+def test_nested_schema_in_output_headers(app, client):
+    class OutHeaderChild(Schema):
+        name = String()
+
+    class OutHeaders(Schema):
+        x_trace = Nested(OutHeaderChild)
+
+    @app.get('/output-headers')
+    @app.output(Foo, headers=OutHeaders)
+    def output_headers():
+        return {}
+
+    @app.get('/output-headers-dict')
+    @app.output(Foo, headers={'x_trace': Nested(OutHeaderChild)})
+    def output_headers_dict():
+        return {}
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+
+    assert 'OutHeaderChild' in rv.json['components']['schemas']
+    for path in ('/output-headers', '/output-headers-dict'):
+        assert rv.json['paths'][path]['get']['responses']['200']['headers']['x-trace'][
+            'schema'
+        ] == {'$ref': '#/components/schemas/OutHeaderChild'}

@@ -4,7 +4,7 @@ from flask.views import MethodView
 from packaging.version import Version
 
 from apiflask import Schema
-from apiflask.fields import String
+from apiflask.fields import Nested, String
 
 from .conftest import APISPEC_VERSION
 from .schemas import CustomHTTPError, Foo
@@ -515,3 +515,35 @@ def test_doc_responses_headers(app, client):
 
     # No headers key means no headers in the spec
     assert 'headers' not in responses['none']
+
+
+def test_doc_responses_nested_headers_schema(app, client):
+    class DocHeaderChild(Schema):
+        name = String()
+
+    class DocHeaders(Schema):
+        x_doc = Nested(DocHeaderChild)
+
+    @app.get('/doc-headers')
+    @app.doc(responses={202: {'description': 'Accepted', 'headers': DocHeaders}})
+    @app.output(Foo)
+    def doc_headers():
+        return {}
+
+    @app.get('/doc-headers-dict')
+    @app.doc(
+        responses={202: {'description': 'Accepted', 'headers': {'x_doc': Nested(DocHeaderChild)}}}
+    )
+    @app.output(Foo)
+    def doc_headers_dict():
+        return {}
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+
+    assert 'DocHeaderChild' in rv.json['components']['schemas']
+    for path in ('/doc-headers', '/doc-headers-dict'):
+        assert rv.json['paths'][path]['get']['responses']['202']['headers']['x-doc']['schema'] == {
+            '$ref': '#/components/schemas/DocHeaderChild'
+        }
