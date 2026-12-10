@@ -1,12 +1,19 @@
+from .settings import REDOC_STANDALONE_JS as _default_redoc_standalone_js
+
 redoc_template = """
 <!DOCTYPE html>
 <html>
 
 <head>
+  {# Redoc 3 (the default URL) is an ES module, Redoc 2 needs a classic script #}
+  {% set redoc_js_module = config.REDOC_STANDALONE_JS == '@DEFAULT_REDOC_JS@'
+    if config.REDOC_STANDALONE_JS_MODULE is none
+    else config.REDOC_STANDALONE_JS_MODULE %}
   <title>{{ title }} {{ version }} - Redoc</title>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {% if config.REDOC_USE_GOOGLE_FONT %}
+  {% if config.REDOC_USE_GOOGLE_FONT
+    or (config.REDOC_USE_GOOGLE_FONT is none and not redoc_js_module) %}
   <link href="https://fonts.googleapis.com/css?family=Montserrat:300,400,700|Roboto:300,400,700" rel="stylesheet">
   {% endif %}
   <link rel="icon" type="image/png"
@@ -22,8 +29,12 @@ redoc_template = """
 <body>
   <div id="redoc"></div>
 
-  <script src="{{ config.REDOC_STANDALONE_JS }}"{% if config.REDOC_STANDALONE_JS_INTEGRITY %} integrity="{{ config.REDOC_STANDALONE_JS_INTEGRITY }}" crossorigin="anonymous"{% endif %}> </script>
-  <script>
+  <script{% if redoc_js_module %} type="module"{% endif %} src="{{ config.REDOC_STANDALONE_JS }}"{% if config.REDOC_STANDALONE_JS_INTEGRITY %} integrity="{{ config.REDOC_STANDALONE_JS_INTEGRITY }}" crossorigin="anonymous"{% endif %}> </script>
+  <script{% if redoc_js_module %} type="module"{% endif %}>
+    {% if redoc_js_module %}
+    {# the same URL as the script above, so the bundle is fetched and checked once #}
+    const Redoc = await import(new URL({{ config.REDOC_STANDALONE_JS | tojson }}, document.baseURI));
+    {% endif %}
     Redoc.init(
       "{{ url_for('openapi.spec') }}",
       {% if config.REDOC_CONFIG %}{{ config.REDOC_CONFIG | tojson }}{% else %}{}{% endif %},
@@ -33,7 +44,7 @@ redoc_template = """
 </body>
 
 </html>
-"""
+""".replace('@DEFAULT_REDOC_JS@', _default_redoc_standalone_js)
 
 swagger_ui_template = """
 <!DOCTYPE html>

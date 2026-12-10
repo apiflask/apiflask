@@ -89,14 +89,13 @@ def my_redoc():
 
 Here is the template `redoc.html`:
 
-```html hl_lines="17"
+```html hl_lines="16"
 <!DOCTYPE html>
 <html>
   <head>
     <title>My Redoc</title>
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link href="https://fonts.googleapis.com/css?family=Montserrat:300,400,700|Roboto:300,400,700" rel="stylesheet">
 
     <style>
       body {
@@ -107,7 +106,7 @@ Here is the template `redoc.html`:
   </head>
   <body>
     <redoc spec-url="{{ url_for('openapi.spec') }}"></redoc>
-    <script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"> </script>
+    <script type="module" src="https://cdn.redoc.ly/redoc/v3.x/bundles/redoc.standalone.js"></script>
   </body>
 </html>
 ```
@@ -168,6 +167,7 @@ The following configuration variables can be used to configure API docs:
 - `DOCS_FAVICON`
 - `REDOC_USE_GOOGLE_FONT`
 - `REDOC_CONFIG`
+- `REDOC_STANDALONE_JS_MODULE`
 - `SWAGGER_UI_LAYOUT`
 - `SWAGGER_UI_CONFIG`
 - `SWAGGER_UI_OAUTH_CONFIG`
@@ -203,7 +203,8 @@ app.config['SWAGGER_UI_CSS'] = 'https://cdnjs.cloudflare.com/ajax/libs/swagger-u
 app.config['SWAGGER_UI_BUNDLE_JS'] = 'https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/4.11.1/swagger-ui-bundle.min.js'
 app.config['SWAGGER_UI_STANDALONE_PRESET_JS'] = 'https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/4.11.1/swagger-ui-standalone-preset.min.js'
 # Redoc
-app.config['REDOC_STANDALONE_JS'] = 'https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js'
+app.config['REDOC_STANDALONE_JS'] = 'https://cdn.jsdelivr.net/npm/redoc@3.3.0/bundles/redoc.standalone.js'
+app.config['REDOC_STANDALONE_JS_MODULE'] = True
 # Elements
 app.config['ELEMENTS_JS'] = 'https://cdn.jsdelivr.net/npm/@stoplight/elements-dev-portal@1.7.4/web-components.min.js'
 app.config['ELEMENTS_CSS'] = 'https://cdn.jsdelivr.net/npm/@stoplight/elements-dev-portal@1.7.4/styles.min.css'
@@ -266,9 +267,10 @@ into a subfolder called `js`, then the URL will be `/static/js/redoc.standalone.
 - Pass the URL to the corresponding config:
     ```python
     app.config['REDOC_STANDALONE_JS'] = '/static/js/redoc.standalone.js'
+    app.config['REDOC_STANDALONE_JS_MODULE'] = True
     ```
 
-[_redoc_cdn]: https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js
+[_redoc_cdn]: https://cdn.redoc.ly/redoc/v3.x/bundles/redoc.standalone.js
 
 !!! tip
     The `static` part of the URL matches the `static_url_path` argument you passed
@@ -281,6 +283,7 @@ Or with npm:
 - Pass the URL to the corresponding config:
     ```python
     app.config['REDOC_STANDALONE_JS'] = 'static/node_modules/redoc/bundles/redoc.standalone.js'
+    app.config['REDOC_STANDALONE_JS_MODULE'] = True
     ```
 
 !!! tip
