@@ -1307,7 +1307,7 @@ such as `RAPIDOC_THEME`.
     See *[RapiDoc API][_rapidoc_conf]{target=_blank}* of the RapiDoc docs
     for available config options.
 
-[_rapidoc_conf]: https://rapidocweb.com/api.html
+[_rapidoc_conf]: https://rapidocui.com/docs/rapidoc/reference/
 
 - Type: `dict`
 - Default value: `None`
