@@ -1173,11 +1173,7 @@ class APIFlask(APIScaffold, Flask):
                     responses: ResponsesType = view_func._spec.get('responses')
                     # turn status_code list to dict {status_code: reason_phrase}
                     if isinstance(responses, list):
-                        responses: dict[int, str] = {}  # type: ignore
-                        for status_code in view_func._spec.get('responses'):
-                            responses[  # type: ignore
-                                status_code
-                            ] = get_reason_phrase(int(status_code), '')
+                        responses = {code: get_reason_phrase(int(code), '') for code in responses}
                     for status_code, value in responses.items():  # type: ignore
                         status_code: str = str(status_code)  # type: ignore
                         # custom complete response spec
