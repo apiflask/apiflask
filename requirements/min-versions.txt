@@ -23,7 +23,7 @@ flask==2.1.0
     #   flask-httpauth
     #   flask-marshmallow
     #   flask-sqlalchemy
-flask-httpauth==4.8.1
+flask-httpauth==4.8.0
     # via -r min-versions.in
 flask-marshmallow==1.0.0
     # via -r min-versions.in
@@ -68,7 +68,7 @@ typing-inspect==0.9.0
     # via marshmallow-dataclass
 webargs==8.3.0
     # via -r min-versions.in
-werkzeug==2.3.5
+werkzeug==3.1.9
     # via
     #   -r min-versions.in
     #   flask
