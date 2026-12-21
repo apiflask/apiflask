@@ -1,6 +1,9 @@
 import openapi_spec_validator as osv
 import pytest
 
+from apiflask import Schema
+from apiflask.fields import List, Nested, String
+
 from .schemas import DelimitedListQuery, NullableFieldSchema
 
 
@@ -73,4 +76,103 @@ def test_spec_valid_after_openapi_version_update(app):
     assert spec['paths']['/foo']['get']['parameters'][0]['schema'] == {
         'nullable': True,
         'type': 'string',
+    }
+
+
+@pytest.mark.parametrize(
+    'location',
+    ['query', 'querystring', 'headers', 'cookies'],
+)
+def test_nested_schema_in_non_body_input_parameters(app, client, location):
+    class GrandChild(Schema):
+        code = String()
+
+    class Child(Schema):
+        name = String()
+        grand_child = Nested(GrandChild)
+
+    class Parent(Schema):
+        nested = Nested(Child)
+
+    @app.get('/foo')
+    @app.input(Parent, location=location)
+    def foo(**kwargs):
+        return {}
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+
+    schemas = rv.json['components']['schemas']
+    assert 'Child' in schemas
+    assert 'GrandChild' in schemas
+    params = rv.json['paths']['/foo']['get']['parameters']
+    assert params[0]['schema'] == {'$ref': '#/components/schemas/Child'}
+
+
+def test_list_nested_schema_in_query_parameters(app, client):
+    class ItemChild(Schema):
+        name = String()
+
+    class QueryParent(Schema):
+        items = List(Nested(ItemChild))
+
+    @app.get('/items')
+    @app.input(QueryParent, location='query')
+    def get_items(query_data):
+        return {}
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+
+    assert 'ItemChild' in rv.json['components']['schemas']
+    assert rv.json['paths']['/items']['get']['parameters'][0]['schema'] == {
+        'type': 'array',
+        'items': {'$ref': '#/components/schemas/ItemChild'},
+    }
+
+
+@pytest.mark.parametrize('location', ['view_args', 'path'])
+def test_nested_schema_in_path_input_parameters(app, client, location):
+    class PathChild(Schema):
+        name = String()
+
+    class PathArgs(Schema):
+        pet_id = Nested(PathChild)
+
+    @app.get('/pets/<pet_id>')
+    @app.input(PathArgs, location=location)
+    def get_pet(pet_id, **kwargs):
+        return {}
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+
+    assert 'PathChild' in rv.json['components']['schemas']
+    assert rv.json['paths']['/pets/{pet_id}']['get']['parameters'][0]['schema'] == {
+        '$ref': '#/components/schemas/PathChild'
+    }
+
+
+def test_nested_schema_in_parameters_respects_schema_name_resolver(app, client):
+    class QueryChildSchema(Schema):
+        name = String()
+
+    class QuerySchema(Schema):
+        filter = Nested(QueryChildSchema)
+
+    @app.get('/query')
+    @app.input(QuerySchema, location='query')
+    def query(query_data):
+        return {}
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+
+    assert 'QueryChildSchema' in rv.json['components']['schemas']
+    assert rv.json['paths']['/query']['get']['parameters'][0]['schema'] == {
+        '$ref': '#/components/schemas/QueryChildSchema'
     }

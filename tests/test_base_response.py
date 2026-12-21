@@ -2,7 +2,7 @@ import openapi_spec_validator as osv
 import pytest
 
 from apiflask import Schema
-from apiflask.fields import Field, Integer, String
+from apiflask.fields import Field, Integer, Nested, String
 
 from .schemas import Foo
 
@@ -222,3 +222,28 @@ def test_nullable_base_response_field_with_openapi_version(app, client, openapi_
         ]['properties']['message']
         == expected
     )
+
+
+def test_nested_schema_in_base_response_schema(app, client):
+    class Pagination(Schema):
+        page = Integer()
+
+    class Envelope(Schema):
+        data = Nested(Schema)
+        pagination = Nested(Pagination)
+
+    app.config['BASE_RESPONSE_SCHEMA'] = Envelope
+
+    @app.get('/pets')
+    @app.output(Foo)
+    def pets():
+        return {}
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+
+    assert 'Pagination' in rv.json['components']['schemas']
+    assert rv.json['paths']['/pets']['get']['responses']['200']['content']['application/json'][
+        'schema'
+    ]['properties']['pagination'] == {'$ref': '#/components/schemas/Pagination'}
