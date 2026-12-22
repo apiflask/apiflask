@@ -70,3 +70,25 @@ def test_local_spec_json_indent(app, cli_runner, indent):
         assert '{"info": {' in result.output
     else:
         assert f'{{\n{" " * indent}"info": {{' in result.output
+
+
+def test_spec_cache_is_kept_per_format(app, cli_runner):
+    app.config['SPEC_FORMAT'] = 'yaml'
+
+    @app.get('/')
+    def hello():
+        pass
+
+    # reading the spec caches the YAML representation
+    assert isinstance(app.spec, str)
+
+    # the CLI override still emits a JSON object
+    result = cli_runner.invoke(spec_command, ['--format', 'json'])
+    assert isinstance(json.loads(result.output), dict)
+
+    # going back to YAML regenerates the string instead of returning the dict
+    assert isinstance(app._get_spec('yaml'), str)
+
+    # a changed default is honoured as well
+    app.config['SPEC_FORMAT'] = 'json'
+    assert isinstance(app._get_spec(), dict)

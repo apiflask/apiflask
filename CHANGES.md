@@ -9,11 +9,13 @@ Released: -
 - Remove `fields.Number` and `fields.Mapping`.
 - Fix the blank Redoc page by loading Redoc 3 from the `v3.x` URL as an ES module, add `REDOC_STANDALONE_JS_MODULE`, and change the default value of `REDOC_USE_GOOGLE_FONT` to `None` ([issue #789][issue_789]).
 - Raise the minimum versions of Flask to 2.3.3 and Flask-HTTPAuth to 4.8.1.
+- Fix the spec cache being reused across formats, so `flask spec --format json` and the JSON endpoint no longer emit the cached YAML representation ([issue #802][issue_802]).
 
 [issue_719]: https://github.com/apiflask/apiflask/issues/719
 [issue_777]: https://github.com/apiflask/apiflask/issues/777
 [issue_782]: https://github.com/apiflask/apiflask/issues/782
 [issue_789]: https://github.com/apiflask/apiflask/issues/789
+[issue_802]: https://github.com/apiflask/apiflask/issues/802
 
 ## Version: 3.1.3
 

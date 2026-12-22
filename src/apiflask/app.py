@@ -391,6 +391,7 @@ class APIFlask(APIScaffold, Flask):
 
         self.spec_plugins: list[BasePlugin] = spec_plugins or []
         self._spec: dict | str | None = None
+        self._spec_format: str | None = None
         self._auth_blueprints: dict[str, dict[str, t.Any]] = {}
         self._auths: set[HTTPAuthType | MultiAuth] = set()
 
@@ -646,10 +647,17 @@ class APIFlask(APIScaffold, Flask):
 
         - Add the `SPEC_PROCESSOR_PASS_OBJECT` config to control the argument type
           when calling the spec processor.
+
+        *Version changed: 3.2.0*
+
+        - The cache is kept per format, so asking for a format other than the cached
+          one regenerates the spec instead of returning the cached representation.
         """
         if spec_format is None:
             spec_format = self.config['SPEC_FORMAT']
-        if self._spec is None or force_update:
+        # 'yml' and 'yaml' produce the same representation, so they share a cache entry
+        cache_format = 'json' if spec_format == 'json' else 'yaml'
+        if self._spec is None or force_update or self._spec_format != cache_format:
             spec_object: APISpec = self._generate_spec()
             if self.spec_callback:
                 if self.config['SPEC_PROCESSOR_PASS_OBJECT']:
@@ -664,6 +672,7 @@ class APIFlask(APIScaffold, Flask):
                 from apispec.yaml_utils import dict_to_yaml
 
                 self._spec = dict_to_yaml(self._spec)  # type: ignore
+            self._spec_format = cache_format
         # sync local spec
         if self.config['SYNC_LOCAL_SPEC']:
             spec_path = self.config['LOCAL_SPEC_PATH']
