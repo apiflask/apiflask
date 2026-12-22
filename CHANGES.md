@@ -8,6 +8,7 @@ Released: -
 - Add support for Python 3.15 and drop support for Python 3.10.
 - Remove `fields.Number` and `fields.Mapping`.
 - Fix the blank Redoc page by loading Redoc 3 from the `v3.x` URL as an ES module, add `REDOC_STANDALONE_JS_MODULE`, and change the default value of `REDOC_USE_GOOGLE_FONT` to `None` ([issue #789][issue_789]).
+- Raise the minimum versions of Flask to 2.3.3 and Flask-HTTPAuth to 4.8.1.
 
 [issue_719]: https://github.com/apiflask/apiflask/issues/719
 [issue_777]: https://github.com/apiflask/apiflask/issues/777
