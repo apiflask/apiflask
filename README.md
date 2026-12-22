@@ -23,7 +23,7 @@ With APIFlask, you will have:
 ## Requirements
 
 - Python 3.11+
-- Flask 2.1+
+- Flask 2.3.3+
 
 
 ## Installation

@@ -5,7 +5,7 @@
 #
 #    requirements upgrade
 #
-authlib==1.9.12
+authlib==1.10.0
     # via -r requirements/examples.in
 blinker==1.9.0
     # via flask

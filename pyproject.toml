@@ -25,7 +25,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Application Frameworks",
 ]
 dependencies = [
-    "flask >= 2.1.0",
+    "flask >= 2.3.3",
     "flask-marshmallow >= 1.0.0",
     "marshmallow >= 3.20",
     "webargs >= 8.3",

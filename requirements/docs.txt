@@ -19,7 +19,7 @@ colorama==0.4.6
     # via mkdocs-material
 ghp-import==2.1.0
     # via mkdocs
-griffelib==2.4.1
+griffelib==2.5.0
     # via mkdocstrings-python
 idna==3.22
     # via requests
@@ -64,7 +64,7 @@ mkdocstrings==1.0.8
     # via
     #   -r requirements/docs.in
     #   mkdocstrings-python
-mkdocstrings-python==2.0.11
+mkdocstrings-python==2.0.12
     # via -r requirements/docs.in
 packaging==26.4
     # via mkdocs
