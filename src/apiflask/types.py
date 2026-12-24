@@ -5,6 +5,7 @@ from abc import abstractmethod
 
 if t.TYPE_CHECKING:  # pragma: no cover
     from _typeshed.wsgi import WSGIApplication
+    from apispec import APISpec
     from flask.wrappers import Response
     from werkzeug.datastructures import Headers
 
@@ -56,7 +57,7 @@ ResponseReturnValueType = t.Union[
     tuple[ResponseBodyType, ResponseStatusType, ResponseHeaderType],
     'WSGIApplication',
 ]
-SpecCallbackType = t.Callable[[dict | str], dict | str]
+SpecCallbackType = t.Callable[[t.Union[dict, 'APISpec']], dict]
 ErrorCallbackType = t.Callable[['HTTPError'], ResponseReturnValueType]
 
 DictSchemaType = dict[str, t.Union['Field', type]]
