@@ -57,7 +57,7 @@ ResponseReturnValueType = t.Union[
     tuple[ResponseBodyType, ResponseStatusType, ResponseHeaderType],
     'WSGIApplication',
 ]
-SpecCallbackType = t.Callable[[t.Union[dict, 'APISpec']], dict]
+SpecCallbackType = t.Callable[[t.Union[dict, 'APISpec']], t.Union[dict, 'APISpec']]
 ErrorCallbackType = t.Callable[['HTTPError'], ResponseReturnValueType]
 
 DictSchemaType = dict[str, t.Union['Field', type]]

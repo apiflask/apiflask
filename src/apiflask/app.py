@@ -658,11 +658,9 @@ class APIFlask(APIScaffold, Flask):
             spec_object: APISpec = self._generate_spec()
             if self.spec_callback:
                 if self.config['SPEC_PROCESSOR_PASS_OBJECT']:
-                    self._spec = self.spec_callback(
-                        spec_object  # type: ignore
-                    ).to_dict()
+                    self._spec = t.cast(APISpec, self.spec_callback(spec_object)).to_dict()
                 else:
-                    self._spec = self.spec_callback(spec_object.to_dict())
+                    self._spec = t.cast(dict, self.spec_callback(spec_object.to_dict()))
             else:
                 self._spec = spec_object.to_dict()
 
