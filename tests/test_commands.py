@@ -1,6 +1,7 @@
 import json
 
 import pytest
+import yaml
 
 from apiflask.commands import spec_command
 
@@ -57,6 +58,42 @@ def test_flask_spec_format(app, cli_runner, format, tmp_path):
     else:
         assert 'Invalid value' in stdout_result.output
         assert 'Invalid value' in file_result.output
+
+
+def test_flask_spec_format_yaml(app, cli_runner):
+    app.config['SPEC_FORMAT'] = 'yaml'
+
+    result = cli_runner.invoke(spec_command, ['--format', 'json'])
+    spec = json.loads(result.output)
+    assert isinstance(spec, dict)
+    assert 'openapi' in spec
+
+    result = cli_runner.invoke(spec_command, ['--format', 'yaml'])
+    # JSON is also valid YAML, so safe_load alone cannot verify the
+    # output format; json.loads checks the YAML formatting.
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(result.output)
+    spec = yaml.safe_load(result.output)
+    assert isinstance(spec, dict)
+    assert 'openapi' in spec
+
+
+def test_flask_spec_format_json(app, cli_runner):
+    app.config['SPEC_FORMAT'] = 'json'
+
+    result = cli_runner.invoke(spec_command, ['--format', 'yaml'])
+    # JSON is also valid YAML, so safe_load alone cannot verify the
+    # output format; json.loads checks the YAML formatting.
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(result.output)
+    spec = yaml.safe_load(result.output)
+    assert isinstance(spec, dict)
+    assert 'openapi' in spec
+
+    result = cli_runner.invoke(spec_command, ['--format', 'json'])
+    spec = json.loads(result.output)
+    assert isinstance(spec, dict)
+    assert 'openapi' in spec
 
 
 @pytest.mark.parametrize('indent', [0, 2, 4])

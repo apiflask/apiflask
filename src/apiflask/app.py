@@ -390,7 +390,7 @@ class APIFlask(APIScaffold, Flask):
         self.schema_name_resolver = self._schema_name_resolver
 
         self.spec_plugins: list[BasePlugin] = spec_plugins or []
-        self._spec: dict | str | None = None
+        self._spec: dict | None = None
         self._auth_blueprints: dict[str, dict[str, t.Any]] = {}
         self._auths: set[HTTPAuthType | MultiAuth] = set()
 
@@ -646,6 +646,11 @@ class APIFlask(APIScaffold, Flask):
 
         - Add the `SPEC_PROCESSOR_PASS_OBJECT` config to control the argument type
           when calling the spec processor.
+
+        *Version changed: 3.2.0*
+
+        - Cache the spec as a dictionary and convert it to the requested format
+          when returning it.
         """
         if spec_format is None:
             spec_format = self.config['SPEC_FORMAT']
@@ -653,17 +658,14 @@ class APIFlask(APIScaffold, Flask):
             spec_object: APISpec = self._generate_spec()
             if self.spec_callback:
                 if self.config['SPEC_PROCESSOR_PASS_OBJECT']:
-                    self._spec = self.spec_callback(
-                        spec_object  # type: ignore
-                    ).to_dict()
+                    self._spec = t.cast(APISpec, self.spec_callback(spec_object)).to_dict()
                 else:
-                    self._spec = self.spec_callback(spec_object.to_dict())
+                    self._spec = t.cast(dict, self.spec_callback(spec_object.to_dict()))
             else:
                 self._spec = spec_object.to_dict()
-            if spec_format in ['yml', 'yaml']:
-                from apispec.yaml_utils import dict_to_yaml
 
-                self._spec = dict_to_yaml(self._spec)  # type: ignore
+            assert self._spec is not None
+
         # sync local spec
         if self.config['SYNC_LOCAL_SPEC']:
             spec_path = self.config['LOCAL_SPEC_PATH']
@@ -673,10 +675,16 @@ class APIFlask(APIScaffold, Flask):
             if spec_format == 'json':
                 spec = json.dumps(self._spec, indent=self.config['LOCAL_SPEC_JSON_INDENT'])
             else:
-                spec = str(self._spec)
+                from apispec.yaml_utils import dict_to_yaml
+
+                spec = dict_to_yaml(self._spec)
             with open(spec_path, 'w') as f:
                 f.write(spec)
-        return self._spec  # type: ignore
+        if spec_format in ['yml', 'yaml']:
+            from apispec.yaml_utils import dict_to_yaml
+
+            return dict_to_yaml(self._spec)
+        return self._spec
 
     def spec_processor(self, f: SpecCallbackType) -> SpecCallbackType:
         """A decorator to register a spec handler callback function.
@@ -694,11 +702,9 @@ class APIFlask(APIScaffold, Flask):
             return spec
         ```
 
-        Notice the format of the spec is depends on the the value of configuration
-        variable `SPEC_FORMAT` (defaults to `'json'`):
-
-        - `'json'` -> dict
-        - `'yaml'` -> string
+        By default, the `spec` argument passed to the callback is a dict.
+        When the `SPEC_PROCESSOR_PASS_OBJECT` config is `True`, the `spec`
+        argument will be an `apispec.APISpec` object.
 
         *Version Changed: 0.7.0*
 
