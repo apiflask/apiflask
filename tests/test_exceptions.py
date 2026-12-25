@@ -170,3 +170,34 @@ def test_httperror_str_custom_error_class_message():
         message = 'The pet is down.'
 
     assert 'The pet is down.' in str(PetDown())
+
+
+def test_httperror_mutable_defaults_are_not_shared():
+    first = HTTPError(404)
+    second = HTTPError(400)
+    first.detail['injected'] = True
+    first.headers['X-Foo'] = 'bar'
+    first.extra_data['code'] = 1
+    assert second.detail == {}
+    assert second.headers == {}
+    assert second.extra_data == {}
+    assert HTTPError.detail == {}
+
+
+def test_custom_error_class_mutable_defaults_are_not_shared():
+    class PetDown(HTTPError):
+        status_code = 400
+
+    PetDown.detail = {'reason': 'down'}
+    PetDown.headers = {'X-Foo': 'bar'}
+    PetDown.extra_data = {'error_code': '123'}
+
+    first = PetDown()
+    second = PetDown()
+    first.detail['injected'] = True
+    first.headers['X-Bar'] = 'baz'
+    first.extra_data['injected'] = True
+    assert second.detail == {'reason': 'down'}
+    assert second.headers == {'X-Foo': 'bar'}
+    assert second.extra_data == {'error_code': '123'}
+    assert PetDown.detail == {'reason': 'down'}
