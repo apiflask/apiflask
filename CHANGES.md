@@ -9,6 +9,7 @@ Released: -
 - Remove `fields.Number` and `fields.Mapping`.
 - Fix the blank Redoc page by loading Redoc 3 from the `v3.x` URL as an ES module, add `REDOC_STANDALONE_JS_MODULE`, and change the default value of `REDOC_USE_GOOGLE_FONT` to `None` ([issue #789][issue_789]).
 - Raise the minimum versions of Flask to 2.3.3 and Flask-HTTPAuth to 4.8.1.
+- Fix `HTTPError` instances sharing the same mutable `detail`, `headers`, and `extra_data` dicts (including subclass defaults), so mutating one error no longer affects other errors.
 
 [issue_719]: https://github.com/apiflask/apiflask/issues/719
 [issue_777]: https://github.com/apiflask/apiflask/issues/777
