@@ -80,12 +80,20 @@ class HTTPError(Exception):
             self.status_code = status_code
         if detail is not None:
             self.detail = detail
+        elif isinstance(self.detail, dict):
+            # Copy the class-level default so instances (and subclasses
+            # defining their own default) do not share one mutable dict.
+            self.detail = dict(self.detail)
         if headers is not None:
             self.headers = headers
+        elif isinstance(self.headers, dict):
+            self.headers = dict(self.headers)
         if message is not None:
             self.message = message
         if extra_data is not None:
             self.extra_data = extra_data
+        elif isinstance(self.extra_data, dict):
+            self.extra_data = dict(self.extra_data)
 
         if self.message is None:
             # make sure the error message is not empty
