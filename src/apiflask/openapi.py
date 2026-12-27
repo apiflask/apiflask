@@ -136,9 +136,9 @@ def get_argument(argument_type: str, argument_name: str) -> dict[str, t.Any]:
     else:
         schema = {'type': 'string'}
     if converter in ('int', 'float'):
-        if isinstance(kwargs.get('min'), (int, float)):
+        if isinstance(kwargs.get('min'), int | float):
             schema['minimum'] = kwargs['min']
-        if isinstance(kwargs.get('max'), (int, float)):
+        if isinstance(kwargs.get('max'), int | float):
             schema['maximum'] = kwargs['max']
     if converter == 'string':
         if isinstance(kwargs.get('length'), int):
