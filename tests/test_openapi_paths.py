@@ -262,3 +262,57 @@ def test_auto_404_error(app, client):
     assert (
         rv.json['paths']['/baz/{id}']['get']['responses']['404']['description'] == 'Pet not found'
     )
+
+
+def test_spec_path_parameters_with_converter_arguments(app, client):
+    @app.route('/items/<int(min=1, max=10):item_id>')
+    @app.output(Foo)
+    def get_item(item_id):
+        pass
+
+    @app.route('/values/<float(min=0.5):value>')
+    @app.output(Foo)
+    def get_value(value):
+        pass
+
+    @app.route('/users/<uuid:user_id>')
+    @app.output(Foo)
+    def get_user(user_id):
+        pass
+
+    @app.route('/colors/<any(red, blue):color>')
+    @app.output(Foo)
+    def get_color(color):
+        pass
+
+    @app.route('/codes/<string(length=2):code>')
+    @app.output(Foo)
+    def get_code(code):
+        pass
+
+    rv = client.get('/openapi.json')
+    assert rv.status_code == 200
+    osv.validate(rv.json)
+    paths = rv.json['paths']
+    assert paths['/items/{item_id}']['get']['parameters'][0]['schema'] == {
+        'type': 'integer',
+        'minimum': 1,
+        'maximum': 10,
+    }
+    assert paths['/values/{value}']['get']['parameters'][0]['schema'] == {
+        'type': 'number',
+        'minimum': 0.5,
+    }
+    assert paths['/users/{user_id}']['get']['parameters'][0]['schema'] == {
+        'type': 'string',
+        'format': 'uuid',
+    }
+    assert paths['/colors/{color}']['get']['parameters'][0]['schema'] == {
+        'type': 'string',
+        'enum': ['red', 'blue'],
+    }
+    assert paths['/codes/{code}']['get']['parameters'][0]['schema'] == {
+        'type': 'string',
+        'minLength': 2,
+        'maxLength': 2,
+    }

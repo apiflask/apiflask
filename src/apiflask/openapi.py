@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import typing as t
 
 from .types import HTTPAuthType
@@ -78,18 +79,76 @@ def get_path_description(func: t.Callable) -> str:
     return ''
 
 
+def _parse_converter(argument_type: str) -> tuple[str, list[t.Any], dict[str, t.Any]]:
+    """Split a Flask/Werkzeug converter such as ``int(min=1):`` into parts."""
+    converter = argument_type.removesuffix(':')
+    name, separator, rest = converter.partition('(')
+    if not separator:
+        return converter, [], {}
+    args_source = rest.removesuffix(')')
+    try:
+        call = ast.parse(f'converter({args_source})', mode='eval').body
+    except SyntaxError:
+        return name, [], {}
+    if not isinstance(call, ast.Call):
+        return name, [], {}
+    args: list[t.Any] = []
+    for node in call.args:
+        try:
+            args.append(ast.literal_eval(node))
+        except (ValueError, SyntaxError):
+            # Werkzeug's ``any`` converter takes bare words, e.g. any(red, blue).
+            if isinstance(node, ast.Name):
+                args.append(node.id)
+    kwargs: dict[str, t.Any] = {}
+    for keyword in call.keywords:
+        if keyword.arg is None:
+            continue
+        try:
+            kwargs[keyword.arg] = ast.literal_eval(keyword.value)
+        except (ValueError, SyntaxError):
+            continue
+    return name, args, kwargs
+
+
 def get_argument(argument_type: str, argument_name: str) -> dict[str, t.Any]:
-    """Make argument from given type and name."""
+    """Make argument from given type and name.
+
+    *Version Changed: 3.2.0*
+
+    - Recognize converters with arguments, such as ``int(min=1)``, and
+      describe ``uuid`` and ``any`` converters in the generated schema.
+    """
     argument: dict[str, t.Any] = {
         'in': 'path',
         'name': argument_name,
     }
-    if argument_type == 'int:':
-        argument['schema'] = {'type': 'integer'}
-    elif argument_type == 'float:':
-        argument['schema'] = {'type': 'number'}
+    converter, args, kwargs = _parse_converter(argument_type)
+    schema: dict[str, t.Any]
+    if converter == 'int':
+        schema = {'type': 'integer'}
+    elif converter == 'float':
+        schema = {'type': 'number'}
+    elif converter == 'uuid':
+        schema = {'type': 'string', 'format': 'uuid'}
+    elif converter == 'any':
+        schema = {'type': 'string', 'enum': [str(arg) for arg in args]}
     else:
-        argument['schema'] = {'type': 'string'}
+        schema = {'type': 'string'}
+    if converter in ('int', 'float'):
+        if isinstance(kwargs.get('min'), (int, float)):
+            schema['minimum'] = kwargs['min']
+        if isinstance(kwargs.get('max'), (int, float)):
+            schema['maximum'] = kwargs['max']
+    if converter == 'string':
+        if isinstance(kwargs.get('length'), int):
+            schema['minLength'] = kwargs['length']
+            schema['maxLength'] = kwargs['length']
+        if isinstance(kwargs.get('minlength'), int):
+            schema['minLength'] = kwargs['minlength']
+        if isinstance(kwargs.get('maxlength'), int):
+            schema['maxLength'] = kwargs['maxlength']
+    argument['schema'] = schema
     return argument
 
 
