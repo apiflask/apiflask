@@ -690,3 +690,40 @@ class TestPydanticIntegration:
             assert sorted(set(refs) - defined) == []
             assert 'PetQuery.PetCategory' in spec['components']['schemas']
             assert 'PetIn.PetCategory' in spec['components']['schemas']
+
+    def test_nested_pydantic_model_in_base_response_schema(self):
+        """Test that nested Pydantic models in BASE_RESPONSE_SCHEMA are registered."""
+
+        class Pagination(BaseModel):
+            page: int
+
+        class Envelope(BaseModel):
+            data: dict
+            pagination: Pagination
+
+        class Pet(BaseModel):
+            id: int
+            name: str
+
+        app = APIFlask(__name__)
+        app.config['BASE_RESPONSE_SCHEMA'] = Envelope
+
+        @app.get('/pets')
+        @app.output(Pet)
+        def get_pets():
+            return {}
+
+        with app.test_client() as client:
+            rv = client.get('/openapi.json')
+            assert rv.status_code == 200
+            osv.validate(rv.json)
+
+            spec = rv.get_json()
+            assert 'Envelope.Pagination' in spec['components']['schemas']
+            response_schema = spec['paths']['/pets']['get']['responses']['200']['content'][
+                'application/json'
+            ]['schema']
+            assert '$defs' not in response_schema
+            assert response_schema['properties']['pagination'] == {
+                '$ref': '#/components/schemas/Envelope.Pagination'
+            }

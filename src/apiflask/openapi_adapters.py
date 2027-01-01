@@ -53,11 +53,19 @@ def extract_pydantic_defs(schema_dict: dict[str, t.Any], parent_name: str) -> di
 
 
 class OpenAPIHelper:
-    """Helper class for generating OpenAPI schemas from different schema types.
+    """Helper class for generating OpenAPI schemas from different schema
+    types.
 
     Arguments:
         openapi_version: The OpenAPI Specification version used when
             converting schemas, e.g. `'3.0.3'` or `'3.1.0'`.
+        marshmallow_plugin: An optional pre-initialized
+            `MarshmallowPlugin` instance (e.g. one attached to the target
+            `APISpec`) so nested schemas are registered on that spec.
+
+    *Version changed: 3.2.0*
+
+    - Add parameter `marshmallow_plugin`.
 
     *Version changed: 3.1.3*
 
@@ -66,10 +74,20 @@ class OpenAPIHelper:
     *Version added: 3.0.0*
     """
 
-    def __init__(self, openapi_version: str) -> None:
+    def __init__(
+        self,
+        openapi_version: str,
+        marshmallow_plugin: MarshmallowPlugin | None = None,
+    ) -> None:
         self.openapi_version = openapi_version
-        self._marshmallow_plugin: MarshmallowPlugin | None = None
+        self._marshmallow_plugin: MarshmallowPlugin | None = marshmallow_plugin
         self._marshmallow_plugin_initialized = False
+
+    def _ensure_delimited_list_converter(self, plugin: MarshmallowPlugin) -> None:
+        if plugin.converter is not None and not hasattr(plugin.converter, 'delimited_list2param'):
+            plugin.converter.add_parameter_attribute_function(  # type: ignore
+                self.delimited_list2param
+            )
 
     def get_marshmallow_plugin(self) -> MarshmallowPlugin | None:
         """Get or create marshmallow plugin for OpenAPI schema generation.
@@ -79,20 +97,19 @@ class OpenAPIHelper:
         """
         if not self._marshmallow_plugin_initialized:
             try:
-                from apispec import APISpec
-                from apispec.ext.marshmallow import MarshmallowPlugin
+                if self._marshmallow_plugin is None:
+                    from apispec import APISpec
+                    from apispec.ext.marshmallow import MarshmallowPlugin
 
-                self._marshmallow_plugin = MarshmallowPlugin()
-                # Initialize the plugin's converter by adding it to an APISpec
-                APISpec(
-                    title='_temp',
-                    version='1.0.0',
-                    openapi_version=self.openapi_version,
-                    plugins=[self._marshmallow_plugin],
-                )
-                self._marshmallow_plugin.converter.add_parameter_attribute_function(  # type: ignore
-                    self.delimited_list2param
-                )
+                    self._marshmallow_plugin = MarshmallowPlugin()
+                    # Initialize the plugin's converter by adding it to an APISpec
+                    APISpec(
+                        title='_temp',
+                        version='1.0.0',
+                        openapi_version=self.openapi_version,
+                        plugins=[self._marshmallow_plugin],
+                    )
+                self._ensure_delimited_list_converter(self._marshmallow_plugin)
 
             except ImportError:
                 self._marshmallow_plugin = None
@@ -100,6 +117,31 @@ class OpenAPIHelper:
                 self._marshmallow_plugin_initialized = True
 
         return self._marshmallow_plugin
+
+    def _get_marshmallow_plugin(self, spec: APISpec | None = None) -> MarshmallowPlugin | None:
+        """Return the MarshmallowPlugin bound to `spec` if available."""
+        if spec is not None:
+            if self._marshmallow_plugin is not None and self._marshmallow_plugin.spec is spec:
+                self._ensure_delimited_list_converter(self._marshmallow_plugin)
+                return self._marshmallow_plugin
+            try:
+                from apispec.ext.marshmallow import MarshmallowPlugin
+
+                for spec_plugin in spec.plugins:
+                    if isinstance(spec_plugin, MarshmallowPlugin):
+                        self._ensure_delimited_list_converter(spec_plugin)
+                        return spec_plugin
+            except ImportError:
+                return None
+        return self.get_marshmallow_plugin()
+
+    def _register_pydantic_defs(
+        self, schema_dict: dict[str, t.Any], parent_name: str, spec: APISpec
+    ) -> None:
+        nested_defs = extract_pydantic_defs(schema_dict, parent_name)
+        for nested_name, nested_schema in nested_defs.items():
+            if nested_name not in spec.components.schemas:
+                spec.components.schema(nested_name, nested_schema)
 
     def schema_to_spec(self, schema: t.Any) -> dict[str, t.Any]:
         """Convert a schema to OpenAPI specification.
@@ -117,31 +159,43 @@ class OpenAPIHelper:
             # Fallback for unknown schema types
             return {'type': 'object'}
 
-    def schema_to_json_schema(self, schema: t.Any) -> dict[str, t.Any]:
+    def schema_to_json_schema(self, schema: t.Any, spec: APISpec | None = None) -> dict[str, t.Any]:
         """Convert a schema to full JSON schema with properties.
 
-        This is different from schema_to_spec in that it returns the complete
-        JSON schema definition including all properties, rather than potentially
-        returning a reference. Used for base response schemas and other cases
-        where the full schema definition is needed.
+        This is different from schema_to_spec in that it returns the
+        complete JSON schema definition including all properties, rather
+        than potentially returning a reference. Used for base response
+        schemas and other cases where the full schema definition is
+        needed.
 
         Arguments:
             schema: Schema object (marshmallow, Pydantic, etc.)
+            spec: The APISpec object used to register nested schemas
+                referenced by the schema. When omitted, nested schemas
+                are not registered on an external spec.
 
         Returns:
             Full JSON schema dict with properties
+
+        *Version changed: 3.2.0*
+
+        - Add parameter `spec` to register nested schemas referenced by
+          the generated schema.
         """
         try:
             adapter = registry.create_adapter(schema)
 
             # For marshmallow schemas, use schema2jsonschema
             if adapter.schema_type == 'marshmallow':
-                plugin = self.get_marshmallow_plugin()
+                plugin = self._get_marshmallow_plugin(spec)
                 if plugin is not None:
                     return plugin.converter.schema2jsonschema(adapter.schema)  # type: ignore[union-attr, no-any-return]
 
             # For other schema types, fall back to get_openapi_schema
-            return adapter.get_openapi_schema()
+            schema_dict = adapter.get_openapi_schema()
+            if adapter.schema_type == 'pydantic' and spec is not None:
+                self._register_pydantic_defs(schema_dict, adapter.get_schema_name(), spec)
+            return schema_dict
         except Exception:
             # Fallback for unknown schema types
             return {'type': 'object'}
@@ -183,7 +237,7 @@ class OpenAPIHelper:
             # For marshmallow schemas, extract parameters directly from fields
             if adapter.schema_type == 'marshmallow':
                 parameters = self._extract_marshmallow_parameters(
-                    adapter.schema, location=openapi_location
+                    adapter.schema, location=openapi_location, spec=spec
                 )
 
                 # Normalize header names
@@ -203,10 +257,7 @@ class OpenAPIHelper:
             # comes from the ref template in `PydanticAdapter.get_openapi_schema`,
             # so it would not match the refs emitted by any other adapter.
             if adapter.schema_type == 'pydantic' and spec is not None:
-                nested_defs = extract_pydantic_defs(schema_spec, adapter.get_schema_name())
-                for nested_name, nested_schema in nested_defs.items():
-                    if nested_name not in spec.components.schemas:
-                        spec.components.schema(nested_name, nested_schema)
+                self._register_pydantic_defs(schema_spec, adapter.get_schema_name(), spec)
 
             parameters = []
 
@@ -236,10 +287,10 @@ class OpenAPIHelper:
         return ret
 
     def _extract_marshmallow_parameters(
-        self, schema: t.Any, location: str
+        self, schema: t.Any, location: str, spec: APISpec | None = None
     ) -> list[dict[str, t.Any]]:
         """Extract parameters from marshmallow schema fields using apispec converter."""
-        plugin = self.get_marshmallow_plugin()
+        plugin = self._get_marshmallow_plugin(spec)
         if plugin is None:
             return []
 
