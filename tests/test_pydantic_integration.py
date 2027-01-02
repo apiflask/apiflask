@@ -1,9 +1,11 @@
 from enum import Enum
+from typing import Annotated, Literal
 
 import openapi_spec_validator as osv
 import pytest
 
 from apiflask import APIFlask
+from apiflask.openapi_adapters import OpenAPIHelper
 
 # Skip all tests in this module if pydantic is not available
 pydantic = pytest.importorskip('pydantic')
@@ -20,6 +22,13 @@ class UserModel(BaseModel):
 class UserCreateModel(BaseModel):
     name: str
     email: str
+
+
+class Color(str, Enum):
+    RED = 'red'
+
+
+NULL_SCHEMA = {'type': 'object', 'nullable': True, 'enum': [None]}
 
 
 class TestPydanticIntegration:
@@ -690,3 +699,120 @@ class TestPydanticIntegration:
             assert sorted(set(refs) - defined) == []
             assert 'PetQuery.PetCategory' in spec['components']['schemas']
             assert 'PetIn.PetCategory' in spec['components']['schemas']
+
+    @pytest.mark.parametrize(
+        'annotation, expected',
+        [
+            (int | None, {'type': 'integer', 'nullable': True}),
+            (
+                Literal['a', 'b'] | None,
+                {'type': 'string', 'enum': ['a', 'b', None], 'nullable': True},
+            ),
+            (None, NULL_SCHEMA),
+            (
+                int | str | None,
+                {'anyOf': [{'type': 'integer'}, {'type': 'string'}, NULL_SCHEMA]},
+            ),
+            (
+                UserModel | None,
+                {'anyOf': [{'$ref': '#/components/schemas/Model.UserModel'}, NULL_SCHEMA]},
+            ),
+            (Literal['a'], {'type': 'string', 'enum': ['a']}),
+            (
+                Annotated[int, Field(gt=0, lt=9)],
+                {
+                    'type': 'integer',
+                    'minimum': 0,
+                    'exclusiveMinimum': True,
+                    'maximum': 9,
+                    'exclusiveMaximum': True,
+                },
+            ),
+            (Annotated[int, Field(gt=0), Field(ge=5)], {'type': 'integer', 'minimum': 5}),
+            (Annotated[int, Field(examples=[1, 2])], {'type': 'integer', 'example': 1}),
+            (
+                Annotated[int, Field(json_schema_extra={'minimum': 0, 'exclusiveMinimum': True})],
+                {'type': 'integer', 'minimum': 0, 'exclusiveMinimum': True},
+            ),
+            (
+                tuple[int, int],
+                {'type': 'array', 'items': {'type': 'integer'}, 'minItems': 2, 'maxItems': 2},
+            ),
+            (
+                tuple[int, Literal['a']],
+                {
+                    'type': 'array',
+                    'items': {'anyOf': [{'type': 'integer'}, {'type': 'string', 'enum': ['a']}]},
+                    'minItems': 2,
+                    'maxItems': 2,
+                },
+            ),
+            (dict[Color, int], {'type': 'object', 'additionalProperties': {'type': 'integer'}}),
+            (
+                dict[Annotated[str, Field(pattern='^a')], int],
+                {'type': 'object', 'additionalProperties': {'type': 'integer'}},
+            ),
+            (
+                Annotated[Color, Field(description='The color')],
+                {
+                    'allOf': [{'$ref': '#/components/schemas/Model.Color'}],
+                    'description': 'The color',
+                },
+            ),
+        ],
+    )
+    def test_openapi_30_keywords(self, annotation, expected):
+        """Test that Pydantic schemas use OpenAPI 3.0 keywords with version 3.0.x."""
+        model = pydantic.create_model('Model', field=(annotation, ...))
+
+        schema = OpenAPIHelper('3.0.3').schema_to_json_schema(model)
+        field_schema = schema['properties']['field']
+        field_schema.pop('title', None)
+        assert field_schema == expected
+
+    @pytest.mark.parametrize('openapi_version', ['3.0.3', '3.1.0'])
+    def test_spec_is_valid_with_openapi_version(self, openapi_version):
+        """Test that the spec is valid for the configured OpenAPI version."""
+
+        class Tag(BaseModel):
+            # Field names and defaults must not be mistaken for keywords
+            const: str | None = None
+            examples: dict = {'const': 1}
+
+        class Pet(BaseModel):
+            kind: Literal['dog'] = 'dog'
+            weight: float = Field(1.0, gt=0, examples=[2.5])
+            size: tuple[int, str] = (1, 'cm')
+            color: Color | None = None
+            tags: list[Tag] = []
+
+        class PetQuery(BaseModel):
+            color: Color = Color.RED
+            limit: int | None = Field(None, gt=0)
+
+        app = APIFlask(__name__)
+        app.config['OPENAPI_VERSION'] = openapi_version
+
+        @app.post('/pets')
+        @app.input(PetQuery, location='query')
+        @app.input(Pet)
+        @app.output(Pet)
+        def create_pet(query_data, json_data):
+            return json_data
+
+        rv = app.test_client().get('/openapi.json')
+        assert rv.status_code == 200
+        osv.validate(rv.json)
+
+        schemas = rv.json['components']['schemas']
+        limit = rv.json['paths']['/pets']['post']['parameters'][1]['schema']
+        tag = schemas['Pet.Tag']['properties']
+        assert tag['examples']['default'] == {'const': 1}
+        if openapi_version == '3.0.3':
+            assert tag['const']['nullable'] is True
+            assert limit['exclusiveMinimum'] is True
+        else:
+            expected = Pet.model_json_schema(ref_template='#/components/schemas/Pet.{model}')
+            assert schemas['Pet.Tag'] == expected.pop('$defs')['Tag']
+            assert schemas['Pet'] == expected
+            assert limit['anyOf'] == [{'type': 'integer', 'exclusiveMinimum': 0}, {'type': 'null'}]

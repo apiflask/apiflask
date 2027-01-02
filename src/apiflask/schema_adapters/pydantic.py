@@ -55,6 +55,85 @@ def _format_pydantic_errors(errors: list[ErrorDetails]) -> dict[str, list[str]]:
     return formatted_errors
 
 
+def _to_openapi_30(schema: dict[str, t.Any]) -> dict[str, t.Any]:
+    """Rewrite a Pydantic JSON schema with the keywords OpenAPI 3.0 supports.
+
+    Pydantic generates JSON Schema 2020-12, which OpenAPI 3.1 uses as is.
+    OpenAPI 3.0 is based on an older draft and lacks some of its keywords.
+
+    Arguments:
+        schema: Schema dictionary from Pydantic model_json_schema()
+
+    Returns:
+        A new schema dictionary, with nested schemas converted too
+    """
+    # Optional[X] -> X with `nullable`, unless X is a reference or a union
+    any_of = schema.get('anyOf', [])
+    if len(any_of) == 2 and {'type': 'null'} in any_of:
+        branch = next(item for item in any_of if item != {'type': 'null'})
+        if 'type' in branch:
+            rest = {key: value for key, value in schema.items() if key != 'anyOf'}
+            schema = {**branch, **rest, 'nullable': True}
+
+    # Only follow keywords that hold schemas, so that defaults, examples, and
+    # fields that happen to be named like a keyword are left alone
+    result: dict[str, t.Any] = {}
+    for key, value in schema.items():
+        if key in ('$defs', 'properties', 'patternProperties'):
+            value = {name: _to_openapi_30(item) for name, item in value.items()}
+        elif key in ('allOf', 'anyOf', 'oneOf', 'prefixItems'):
+            value = [_to_openapi_30(item) for item in value]
+        elif key in ('additionalProperties', 'items', 'not') and isinstance(value, dict):
+            value = _to_openapi_30(value)
+        result[key] = value
+
+    if 'const' in result:
+        result['enum'] = [result.pop('const')]
+
+    if result.get('type') == 'null':
+        result.update({'type': 'object', 'nullable': True, 'enum': [None]})
+    elif result.get('nullable') and None not in result.get('enum', [None]):
+        # `nullable` doesn't add null to the allowed values of `enum`
+        result['enum'] = [*result['enum'], None]
+
+    for limit, exclusive, tightest in (
+        ('minimum', 'exclusiveMinimum', max),
+        ('maximum', 'exclusiveMaximum', min),
+    ):
+        # The exclusive keywords are booleans that modify the limit in 3.0
+        if exclusive in result and not isinstance(result[exclusive], bool):
+            value = result.pop(exclusive)
+            if tightest(value, result.get(limit, value)) == value:
+                result.update({limit: value, exclusive: True})
+
+    examples = result.pop('examples', None)
+    if isinstance(examples, list) and examples:
+        result.setdefault('example', examples[0])
+
+    # Positions and key patterns can't be described, so allow any of the schemas
+    for source, target in (
+        ('prefixItems', 'items'),
+        ('patternProperties', 'additionalProperties'),
+    ):
+        if source in result:
+            value = result.pop(source)
+            schemas = list(value.values()) if isinstance(value, dict) else value
+            if isinstance(result.get(target), dict):
+                schemas.append(result[target])
+            schemas = [item for i, item in enumerate(schemas) if item not in schemas[:i]]
+            result[target] = schemas[0] if len(schemas) == 1 else {'anyOf': schemas}
+
+    # These have no equivalent
+    for key in ('propertyNames', 'contentEncoding', 'contentMediaType', 'contentSchema'):
+        result.pop(key, None)
+
+    # Keywords next to `$ref` are ignored in 3.0
+    if '$ref' in result and len(result) > 1:
+        result['allOf'] = [{'$ref': result.pop('$ref')}]
+
+    return result
+
+
 class PydanticAdapter(SchemaAdapter):
     """Schema adapter for Pydantic models."""
 
@@ -244,6 +323,10 @@ class PydanticAdapter(SchemaAdapter):
         Uses Pydantic's ref_template to generate OpenAPI-compliant $ref paths.
         Nested models in $defs should be extracted and registered separately
         at the components/schemas level.
+
+        *Version changed: 3.2.0*
+
+        - Use OpenAPI 3.0 keywords when `openapi_version` is 3.0.x.
         """
         try:
             # Generate schema name for use in ref_template
@@ -260,6 +343,9 @@ class PydanticAdapter(SchemaAdapter):
 
             # Note: The $defs should be extracted and registered separately
             # in components/schemas. The caller (app.py) should handle this.
+
+            if kwargs.get('openapi_version', '').startswith('3.0'):
+                schema = _to_openapi_30(schema)
 
             return schema
 
