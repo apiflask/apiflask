@@ -112,7 +112,7 @@ class OpenAPIHelper:
         """
         try:
             adapter = registry.create_adapter(schema)
-            return adapter.get_openapi_schema()
+            return adapter.get_openapi_schema(openapi_version=self.openapi_version)
         except Exception:
             # Fallback for unknown schema types
             return {'type': 'object'}
@@ -141,7 +141,7 @@ class OpenAPIHelper:
                     return plugin.converter.schema2jsonschema(adapter.schema)  # type: ignore[union-attr, no-any-return]
 
             # For other schema types, fall back to get_openapi_schema
-            return adapter.get_openapi_schema()
+            return adapter.get_openapi_schema(openapi_version=self.openapi_version)
         except Exception:
             # Fallback for unknown schema types
             return {'type': 'object'}
@@ -193,7 +193,7 @@ class OpenAPIHelper:
                 return parameters
 
             # For other schema types, generate basic parameters
-            schema_spec = adapter.get_openapi_schema()
+            schema_spec = adapter.get_openapi_schema(openapi_version=self.openapi_version)
 
             # Pydantic emits nested models (e.g. enums) into `$defs` and points
             # the property schemas at `#/components/schemas/{parent}.{model}`.
